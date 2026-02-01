@@ -1,0 +1,13 @@
+{
+  "name": "hr-system",
+  "version": "1.0.0",
+  "description": "HR system backend with payroll and leave management",
+  "main": "src/server.js",
+  "type": "commonjs",
+  "scripts": {
+    "start": "node src/server.js"
+  },
+  "dependencies": {
+    "express": "^4.19.2"
+  }
+}
