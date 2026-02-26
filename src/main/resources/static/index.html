@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>HR Attendance App</title>
+  <style>
+    body { font-family: Arial, sans-serif; margin: 0; background: #f4f6f9; }
+    .container { max-width: 480px; margin: 0 auto; padding: 16px; }
+    .card { background: #fff; border-radius: 12px; padding: 14px; margin-bottom: 12px; box-shadow: 0 2px 6px rgba(0,0,0,.08); }
+    button { width: 100%; border: none; border-radius: 8px; padding: 12px; margin-top: 8px; background: #1e5eff; color: #fff; font-weight: 600; }
+    input, select, textarea { width: 100%; margin-top: 8px; padding: 10px; border-radius: 8px; border: 1px solid #ddd; box-sizing: border-box; }
+    .row { display: flex; gap: 8px; }
+    .row > * { flex: 1; }
+    .muted { color: #666; font-size: 13px; }
+    #log { white-space: pre-wrap; font-size: 12px; color: #333; }
+  </style>
+</head>
+<body>
+<div class="container">
+  <h2>HR Employee Portal</h2>
+
+  <div class="card">
+    <label>Employee ID</label>
+    <input id="userId" value="1" />
+    <p class="muted">Demo user seeded with ID 1.</p>
+  </div>
+
+  <div class="card">
+    <h3>Attendance</h3>
+    <input type="file" id="selfie" accept="image/*" capture="user" />
+    <button onclick="mark('IN')">Check In</button>
+    <button onclick="mark('OUT')">Check Out</button>
+    <button onclick="loadAttendance()">Refresh Attendance</button>
+    <div id="attendance"></div>
+  </div>
+
+  <div class="card">
+    <h3>Leave Request</h3>
+    <select id="leaveType">
+      <option>Casual</option><option>Sick</option><option>Earned</option>
+    </select>
+    <div class="row">
+      <input id="fromDate" type="date" />
+      <input id="toDate" type="date" />
+    </div>
+    <textarea id="reason" placeholder="Reason"></textarea>
+    <button onclick="applyLeave()">Apply Leave</button>
+    <button onclick="loadLeaves()">Refresh Leaves</button>
+    <div id="leaves"></div>
+  </div>
+
+  <div class="card">
+    <h3>Payroll</h3>
+    <input id="payMonth" value="2024-10" placeholder="YYYY-MM" />
+    <button onclick="runPayroll()">Run Payroll</button>
+    <button onclick="loadPayslips()">Refresh Payslips</button>
+    <div id="payslips"></div>
+  </div>
+
+  <div class="card"><b>Activity log</b><div id="log"></div></div>
+</div>
+
+<script>
+  const log = (msg) => document.getElementById('log').textContent = msg + '\n' + document.getElementById('log').textContent;
+  const uid = () => Number(document.getElementById('userId').value);
+
+  async function getLocation() {
+    return new Promise((resolve, reject) => {
+      navigator.geolocation.getCurrentPosition(
+        p => resolve({ latitude: p.coords.latitude, longitude: p.coords.longitude, accuracyMeters: p.coords.accuracy }),
+        reject,
+        { enableHighAccuracy: true, timeout: 15000 }
+      );
+    });
+  }
+
+  function selfieUrl() {
+    const file = document.getElementById('selfie').files[0];
+    return file ? `local://${file.name}` : 'local://no-selfie';
+  }
+
+  async function mark(type) {
+    try {
+      const loc = await getLocation();
+      const payload = { userId: uid(), punchType: type, ...loc, selfieUrl: selfieUrl(), deviceDetails: navigator.userAgent };
+      const res = await fetch('/api/attendance/punch', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify(payload)});
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Punch failed');
+      log(`${type} success at ${data.serverTimestamp} (${Math.round(data.distanceMeters)}m)`);
+      loadAttendance();
+    } catch (e) {
+      log(`${type} failed: ${e.message}`);
+    }
+  }
+
+  async function loadAttendance() {
+    const res = await fetch(`/api/attendance/${uid()}`);
+    const data = await res.json();
+    document.getElementById('attendance').innerHTML = data.slice(0,5).map(p => `<div>${p.punchType} | ${p.status} | ${p.serverTimestamp} | ${Math.round(p.distanceMeters)}m</div>`).join('');
+  }
+
+  async function applyLeave() {
+    const payload = {
+      userId: uid(), leaveType: document.getElementById('leaveType').value,
+      fromDate: document.getElementById('fromDate').value, toDate: document.getElementById('toDate').value,
+      reason: document.getElementById('reason').value, halfDay: false
+    };
+    const res = await fetch('/api/leaves', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(payload) });
+    const data = await res.json();
+    log(`Leave created #${data.id} (${data.status})`);
+    loadLeaves();
+  }
+
+  async function loadLeaves() {
+    const res = await fetch(`/api/leaves/user/${uid()}`);
+    const data = await res.json();
+    document.getElementById('leaves').innerHTML = data.slice(0,5).map(l => `<div>${l.leaveType}: ${l.fromDate} to ${l.toDate} - ${l.status}</div>`).join('');
+  }
+
+  async function runPayroll() {
+    const month = document.getElementById('payMonth').value;
+    const res = await fetch(`/api/payroll/run/${uid()}?month=${month}`, { method: 'POST' });
+    const data = await res.json();
+    log(`Payroll generated ${data.payMonth}, Net: ${data.netPay}`);
+    loadPayslips();
+  }
+
+  async function loadPayslips() {
+    const res = await fetch(`/api/payroll/user/${uid()}`);
+    const data = await res.json();
+    document.getElementById('payslips').innerHTML = data.slice(0,5).map(p => `<div>${p.payMonth} - Net ${p.netPay}</div>`).join('');
+  }
+
+  loadAttendance(); loadLeaves(); loadPayslips();
+</script>
+</body>
+</html>
